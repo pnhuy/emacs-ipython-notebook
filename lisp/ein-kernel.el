@@ -208,8 +208,16 @@ CALLBACK of arity 1, the kernel."
 ;; https://github.com/jupyter/notebook/blob/04a686dbaf9dfe553324a03cb9e6f778cf1e3da1/notebook/services/sessions/handlers.py#L56-L81
   (unless iteration
     (setq iteration 0))
-  (if (<= (ein:$kernel-api-version kernel) 2)
-      (error "Api %s unsupported" (ein:$kernel-api-version kernel))
+  (cond
+   ((<= (ein:$kernel-api-version kernel) 2)
+    (error "Api %s unsupported" (ein:$kernel-api-version kernel)))
+   ((and (not (ein:$kernel-kernel-id kernel))
+         (not (ein:$kernel-kernelspec kernel))
+         (let ((specs (gethash (ein:$kernel-url-or-port kernel) *ein:kernelspecs*)))
+           (and specs (not (ein:plist-exclude specs '(:default))))))
+    (ein:kernel--set-status kernel 'dead)
+    (ein:log 'warn "Jupyter has no kernels available. For a local notebook, use M-x ein:select-python-environment."))
+   (t
     (let ((kernel-id (ein:$kernel-kernel-id kernel))
           (kernelspec (ein:$kernel-kernelspec kernel))
           (path (ein:$kernel-path kernel)))
@@ -229,7 +237,7 @@ CALLBACK of arity 1, the kernel."
        :complete (apply-partially #'ein:kernel-retrieve-session--complete kernel callback)
        :success (apply-partially #'ein:kernel-retrieve-session--success
                                  kernel callback :new-p (not kernel-id))
-       :error (apply-partially #'ein:kernel-retrieve-session--error kernel iteration callback)))))
+       :error (apply-partially #'ein:kernel-retrieve-session--error kernel iteration callback))))))
 
 (cl-defun ein:kernel-retrieve-session--complete
     (_kernel _callback
@@ -240,15 +248,17 @@ CALLBACK of arity 1, the kernel."
 
 (cl-defun ein:kernel-retrieve-session--error
     (kernel iteration callback
-     &key error-thrown _symbol-status &allow-other-keys)
-  (let* ((max-tries 3)
-         (tries-left (1- (- max-tries iteration))))
-    (ein:log 'verbose "ein:kernel-retrieve-session--error [%s], %s tries left"
-             (car error-thrown) tries-left)
-    (if (> tries-left 0)
+     &key data response error-thrown &allow-other-keys)
+  (let ((status (and response (request-response-status-code response))))
+    (if (and (not (eq status 501)) (< iteration 2))
         (ein:query--retry-later (* (1+ iteration) 0.5)
-                                #'ein:kernel-retrieve-session
-                                kernel (1+ iteration) callback))))
+                               #'ein:kernel-retrieve-session
+                               kernel (1+ iteration) callback)
+      (ein:kernel--set-status kernel 'dead)
+      (ein:log 'error "Jupyter could not start a kernel: %s"
+               (or (and (listp data) (plist-get data :message))
+                   (and error-thrown (error-message-string error-thrown))
+                   status)))))
 
 (cl-defun ein:kernel-retrieve-session--success (kernel callback
                                                &key new-p data &allow-other-keys)

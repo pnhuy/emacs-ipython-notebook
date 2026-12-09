@@ -264,8 +264,9 @@ uv for environments made by uv or without pip, else pip."
           ((ein:pyenv--has-pip-p python)
            (list python "-m" "pip" "install" "ipykernel")))))
 
-(defun ein:pyenv--with-ipykernel (python then)
-  "Call THEN once PYTHON has ipykernel, installing it when the user agrees."
+(defun ein:pyenv--with-ipykernel (python then &optional fallback)
+  "Call THEN once PYTHON has ipykernel, installing it when the user agrees.
+Call FALLBACK if installation is declined, unavailable, or fails."
   ;; The user chose PYTHON: ask it again, it may have ipykernel by now.
   (remhash python ein:pyenv--ipykernel)
   (let* ((short (abbreviate-file-name python))
@@ -275,9 +276,16 @@ uv for environments made by uv or without pip, else pip."
     (cond
      ((ein:pyenv-has-ipykernel-p python) (funcall then))
      ((null command)
-      (user-error "%s needs ipykernel to run notebooks, and has neither pip nor uv; \
-install ipykernel into it" short))
-     ((y-or-n-p (format "%s has no ipykernel.  Install it with %s? " short tool))
+      (if fallback
+          (progn
+            (message "%s has no ipykernel and neither pip nor uv is available" short)
+            (funcall fallback))
+        (user-error "%s needs ipykernel to run notebooks, and has neither pip nor uv; \
+install ipykernel into it" short)))
+     ((and (not (and fallback noninteractive))
+           (condition-case err
+               (y-or-n-p (format "%s has no ipykernel.  Install it with %s? " short tool))
+             (quit (unless fallback (signal (car err) (cdr err))))))
       (let ((buffer (get-buffer-create "*ein:install*")))
         (with-current-buffer buffer
           (let ((inhibit-read-only t)) (erase-buffer)))
@@ -292,7 +300,9 @@ install ipykernel into it" short))
                                 (ein:pyenv-has-ipykernel-p python))
                            (funcall then)
                          (display-buffer (process-buffer proc))
-                         (message "Installing ipykernel failed; see *ein:install*")))))))
+                         (message "Installing ipykernel failed; see *ein:install*")
+                         (when fallback (funcall fallback))))))))
+     (fallback (funcall fallback))
      (t (user-error "%s needs ipykernel to run notebooks" short)))))
 
 ;;; Choices
@@ -373,22 +383,23 @@ A project environment is not used for a notebook in another language."
 (defun ein:pyenv-prepare (filename url-or-port path callback)
   "Arrange for notebook PATH on URL-OR-PORT, the file FILENAME, to start
 on its environment's kernel, then call CALLBACK with no arguments.
-Without an environment, or one without ipykernel, just call CALLBACK."
-  (pcase (and filename (ein:pyenv-python-for filename))
-    (`(,python . ,explicit)
-     (ein:pyenv--has-ipykernel-async
-      python
-      (lambda (ok)
-        (if (not ok)
-            (progn
-              (message "%s has no ipykernel; using the default kernel (M-x ein:select-python-environment)"
-                       (abbreviate-file-name python))
-              (funcall callback))
-          (puthash (cons url-or-port path)
-                   (cons (ein:pyenv-write-kernelspec python) explicit)
-                   ein:pyenv--sessions)
-          (ein:query-kernelspecs url-or-port callback)))))
-    (_ (funcall callback))))
+Offer to install ipykernel into the selected environment when needed.
+Without an available environment kernel, just call CALLBACK."
+  (let ((key (cons url-or-port path)))
+    (remhash key ein:pyenv--sessions)
+    (pcase (and filename (ein:pyenv-python-for filename))
+      (`(,python . ,explicit)
+       (let ((ready (lambda ()
+                      (puthash key (cons (ein:pyenv-write-kernelspec python) explicit)
+                               ein:pyenv--sessions)
+                      (ein:query-kernelspecs url-or-port callback))))
+         (ein:pyenv--has-ipykernel-async
+          python
+          (lambda (ok)
+            (if ok
+                (funcall ready)
+              (ein:pyenv--with-ipykernel python ready callback))))))
+      (_ (funcall callback)))))
 
 ;;; Choosing
 

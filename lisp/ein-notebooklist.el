@@ -709,6 +709,7 @@ URL-OR-PORT's own cookie and those of running servers."
   (setq callback (or callback #'ignore))
   (setq errback (or errback #'ignore))
   (let* ((reset-p (not response-status))
+         (curl-options request-curl-options)
          (request-curl-options (if reset-p
                                    (cons "--junk-session-cookies" request-curl-options)
                                  request-curl-options))
@@ -718,17 +719,32 @@ URL-OR-PORT's own cookie and those of running servers."
     (when reset-p
       (remhash host ein:query-xsrf-cache)
       (ein:notebooklist-login--prune-cookies url-or-port))
-    (ein:query-singleton-ajax
-     (ein:url url-or-port (if query "" "login"))
-     ;; do not use :type "POST" here (see git history)
-     :timeout ein:notebooklist-login-timeout
-     :data (when (and token (not query)) (concat "password=" (url-hexify-string token)))
-     :parser #'ein:notebooklist-login--parser
-     :complete (apply-partially #'ein:notebooklist-login--complete url-or-port)
-     :error (apply-partially #'ein:notebooklist-login--error url-or-port token
-                             callback errback iteration)
-     :success (apply-partially #'ein:notebooklist-login--success url-or-port callback
-                               errback token iteration))))
+    (if (and reset-p token (not query))
+        ;; Fetch the XSRF cookie before the first credential POST.
+        (ein:query-singleton-ajax
+         (ein:url url-or-port "login")
+         :timeout ein:notebooklist-login-timeout
+         :success (cl-function
+                   (lambda (&key response &allow-other-keys)
+                     (let ((request-curl-options curl-options))
+                       (ein:notebooklist-login--iteration
+                        url-or-port callback errback token iteration
+                        (request-response-status-code response)))))
+         :error (cl-function
+                 (lambda (&key error-thrown response &allow-other-keys)
+                   (ein:notebooklist-login--error-1
+                    url-or-port error-thrown response errback))))
+      (ein:query-singleton-ajax
+       (ein:url url-or-port (if query "" "login"))
+       ;; do not use :type "POST" here (see git history)
+       :timeout ein:notebooklist-login-timeout
+       :data (when (and token (not query)) (concat "password=" (url-hexify-string token)))
+       :parser #'ein:notebooklist-login--parser
+       :complete (apply-partially #'ein:notebooklist-login--complete url-or-port)
+       :error (apply-partially #'ein:notebooklist-login--error url-or-port token
+                               callback errback iteration)
+       :success (apply-partially #'ein:notebooklist-login--success url-or-port callback
+                                 errback token iteration)))))
 
 ;;;###autoload
 (defun ein:notebooklist-open (url-or-port callback)

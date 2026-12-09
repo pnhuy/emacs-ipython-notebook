@@ -83,10 +83,15 @@
                    (ein:kernel-retrieve-session--error
                     'kernel 0 #'ignore :error-thrown '(error . "x")))))
     (should (= 1 (length timers))))
-  ;; Out of tries: no retry, still no sleep.
-  (should-not (ein:testing-no-sleep
-                (ein:kernel-retrieve-session--error
-                 'kernel 2 #'ignore :error-thrown '(error . "x")))))
+  ;; Exhausted retries and unavailable kernels both leave the kernel dead.
+  (dolist (case '((2 . 500) (0 . 501)))
+    (let ((kernel (make-ein:$kernel :status 'starting))
+          (response (make-request-response :status-code (cdr case))))
+      (should-not (ein:testing-no-sleep
+                    (ein:kernel-retrieve-session--error
+                     kernel (car case) #'ignore :response response
+                     :data '(:message "Kernel unavailable"))))
+      (should (eq (ein:$kernel-status kernel) 'dead)))))
 
 (ert-deftest ein:notebooklist-new-notebook-error-retries-without-sleep ()
   (let* ((ein:force-sync nil)

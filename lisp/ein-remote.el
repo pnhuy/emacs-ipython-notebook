@@ -16,16 +16,27 @@ server's kernels as configured.  Set this in your Emacs configuration."
   :group 'ein
   :risky t)
 
-(defun ein:remote-project (filename)
-  "Return the longest configured rdev project containing FILENAME."
+(defun ein:remote-project (filename &optional no-probe)
+  "Return the configured or discovered rdev project containing FILENAME.
+With NO-PROBE, return t when discovery would require remote filesystem checks."
   (when (equal (file-remote-p filename 'method) "rdev")
     (let ((file (expand-file-name filename))
           best)
-      (dolist (entry ein:remote-projects best)
+      (dolist (entry ein:remote-projects)
         (let ((root (file-name-as-directory (car entry))))
           (when (and (string-prefix-p root file)
                      (or (not best) (> (length root) (length (car best)))))
-            (setq best (cons root (cdr entry)))))))))
+            (setq best (cons root (cdr entry))))))
+      (or best no-probe
+          (when-let* ((root (locate-dominating-file
+                             file
+                             (lambda (dir)
+                               (or (file-exists-p (expand-file-name "pyproject.toml" dir))
+                                   (file-exists-p (expand-file-name ".git" dir)))))))
+            (list (file-name-as-directory root)
+                  :python (when (file-executable-p
+                                 (expand-file-name ".venv/bin/python" root))
+                            ".venv/bin/python")))))))
 
 (defvar ein:remote--servers (make-hash-table :test #'equal))
 

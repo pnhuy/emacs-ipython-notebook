@@ -128,8 +128,11 @@ The kernel comes from the notebook's Python environment, as in VS Code:
 * The saved notebook keeps a portable ``python3`` kernelspec, so it opens
   unchanged in Jupyter and VS Code.
 
-To open an existing notebook directly over rdev, add its trusted project
-root to ``ein:remote-projects`` in your Emacs configuration::
+When you open an existing notebook over rdev, EIN uses the nearest
+ancestor containing ``pyproject.toml`` or ``.git`` and selects its
+``.venv/bin/python`` when available. Opening the notebook can run that
+Python interpreter. To override discovery or open a project without
+either marker, set ``ein:remote-projects`` in your Emacs configuration::
 
     (setq ein:remote-projects
           '(("/rdev:myhost:/home/me/project/")))

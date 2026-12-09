@@ -35,7 +35,7 @@
 (defun ein:ipynb--auto-open-file-p (file)
   (let ((method (file-remote-p file 'method)))
     (or (not method)
-        (and (equal method "rdev") (ein:remote-project file)))))
+        (and (equal method "rdev") (ein:remote-project file t)))))
 
 (autoload 'ein:process-open-notebook "ein-process")
 (autoload 'ein:process-find-file-callback "ein-process"

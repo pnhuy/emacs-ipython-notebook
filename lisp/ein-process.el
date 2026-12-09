@@ -300,7 +300,7 @@ windows.  BUFFER-CALLBACK is then called with that buffer."
                  (with-current-buffer raw (ein:ipynb--hide-json nil)))
                (message "Could not open remote notebook %s" filename))
              raw)
-          (user-error "Configure `ein:remote-projects' or use `ein:login'"))
+          (user-error "No EIN remote project found for %s; configure `ein:remote-projects' or use `ein:login'" filename))
       (ein:process--ensure-notebook-file filename)
       (ein:process-open-notebook* filename callback raw))))
 

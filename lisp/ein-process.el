@@ -27,6 +27,9 @@
 
 (require 'ein-jupyter)
 (require 'ein-pyenv)
+(require 'ein-remote)
+
+(declare-function ein:ipynb--hide-json "ein-ipynb-mode" (hide))
 
 (defcustom ein:process-jupyter-regexp "\\(jupyter\\|ipython\\)\\(-\\|\\s-+\\)note"
   "Regexp by which we recognize notebook servers."
@@ -274,25 +277,32 @@ windows.  BUFFER-CALLBACK is then called with that buffer."
   (interactive)
   (unless filename (setq filename buffer-file-name))
   (cl-assert filename nil "Not visiting a file")
-  (when (file-remote-p filename)
-    (user-error "Remote notebooks open through `ein:login' to their server"))
   (let* ((filename (expand-file-name filename))
          (raw (and buffer-file-name
                    (equal (expand-file-name buffer-file-name) filename)
-                   (current-buffer))))
-    (ein:process--ensure-notebook-file filename)
-    (ein:process-open-notebook*
-     filename
-     (lambda (notebook _created &rest _args)
-       (when raw
-         (ein:process--show-notebook raw notebook)
-         (when (and buffer-callback (buffer-live-p raw))
-           (funcall buffer-callback raw))
-         ;; RAW held the file name; take it once RAW is gone.
-         (unless (buffer-live-p raw)
-           (mapc #'ein:worksheet-set-buffer-name
-                 (ein:$notebook-worksheets notebook)))))
-     raw)))
+                   (current-buffer)))
+         (callback
+          (lambda (notebook _created &rest _args)
+            (when raw
+              (ein:process--show-notebook raw notebook)
+              (when (and buffer-callback (buffer-live-p raw))
+                (funcall buffer-callback raw))
+              ;; RAW held the file name; take it once RAW is gone.
+              (unless (buffer-live-p raw)
+                (mapc #'ein:worksheet-set-buffer-name
+                      (ein:$notebook-worksheets notebook)))))))
+    (if (file-remote-p filename)
+        (if-let* ((project (ein:remote-project filename)))
+            (ein:remote-open
+             project filename callback
+             (lambda (&rest _)
+               (when (buffer-live-p raw)
+                 (with-current-buffer raw (ein:ipynb--hide-json nil)))
+               (message "Could not open remote notebook %s" filename))
+             raw)
+          (user-error "Configure `ein:remote-projects' or use `ein:login'"))
+      (ein:process--ensure-notebook-file filename)
+      (ein:process-open-notebook* filename callback raw))))
 
 (defun ein:process-find-file-callback ()
   "Open the ipynb file of the current buffer as a notebook."

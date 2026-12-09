@@ -128,6 +128,20 @@ The kernel comes from the notebook's Python environment, as in VS Code:
 * The saved notebook keeps a portable ``python3`` kernelspec, so it opens
   unchanged in Jupyter and VS Code.
 
+To open an existing notebook directly over rdev, add its trusted project
+root to ``ein:remote-projects`` in your Emacs configuration::
+
+    (setq ein:remote-projects
+          '(("/rdev:myhost:/home/me/project/")))
+
+Opening a notebook under that root starts or reuses a Jupyter server on
+the remote host and an SSH tunnel to it. The SSH host must support
+noninteractive login and local forwarding. The remote ``python3`` must
+have ``jupyter_server``, and the project's ``.venv/bin/python`` must have
+``ipykernel``. Use ``:ssh-host``, ``:server-python``, or ``:python`` in the
+project entry to override these defaults. ``:python nil`` leaves kernel
+selection to Jupyter. ``M-x ein:remote-stop`` shuts down a managed server.
+
 The previous workflows still work:
 
 * ``M-x ein:run`` launches a jupyter process for a chosen directory and lists
@@ -330,7 +344,7 @@ From ``doc/compatibility.md``:
   and ``C-c C-o v`` to view (and search) them in a buffer.
 * Classic view: structural operations not undoable (unchanged legacy
   limitation).
-* JupyterHub, remote (non-localhost) servers and Docker mode are untested.
+* JupyterHub, direct non-localhost connections and Docker mode are untested.
 * undo-tree / vundo: untested.
 * Tested on Linux only.  macOS and Windows are untested.
 
